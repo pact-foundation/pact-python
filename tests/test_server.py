@@ -5,6 +5,7 @@ Tests for `pact._server` module.
 from __future__ import annotations
 
 import json
+from contextvars import ContextVar
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -12,6 +13,7 @@ import aiohttp
 import pytest
 
 from pact._server import MessageProducer, StateCallback
+from pact.types import Message
 
 
 def test_message_default_init() -> None:
@@ -234,3 +236,64 @@ async def test_callback_post_handler_raises() -> None:
             assert "state setup is broken" in await response.text()
 
     handler.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_message_preserves_context_vars() -> None:
+    var: ContextVar[str] = ContextVar("message_var")
+    seen: list[str] = []
+
+    def handler(_name: str, _metadata: dict[str, Any] | None) -> Message:
+        seen.append(var.get())
+        var.set("mutated")
+        return Message(contents=b"ok", metadata=None, content_type=None)
+
+    token = var.set("expected")
+    try:
+        server = MessageProducer(handler)
+        with server:
+            async with (
+                aiohttp.ClientSession() as session,
+                session.post(
+                    server.url,
+                    data=json.dumps({"description": "msg"}),
+                ) as response,
+            ):
+                assert response.status == 200
+
+        assert seen == ["expected"]
+        assert var.get() == "expected"
+    finally:
+        var.reset(token)
+
+
+@pytest.mark.asyncio
+async def test_callback_preserves_context_vars() -> None:
+    var: ContextVar[str] = ContextVar("state_var")
+    seen: list[str] = []
+
+    def handler(
+        _state: str,
+        _action: str,
+        _params: dict[str, Any] | None,
+    ) -> None:
+        seen.append(var.get())
+        var.set("mutated")
+
+    token = var.set("expected")
+    try:
+        server = StateCallback(handler)
+        with server:
+            async with (
+                aiohttp.ClientSession() as session,
+                session.post(
+                    server.url,
+                    json={"state": "s", "action": "setup", "params": {}},
+                ) as response,
+            ):
+                assert response.status == 200
+
+        assert seen == ["expected"]
+        assert var.get() == "expected"
+    finally:
+        var.reset(token)

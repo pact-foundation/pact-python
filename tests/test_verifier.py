@@ -8,15 +8,18 @@ that is handled by the compatibility suite.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import nturl2path
 import re
 from contextlib import nullcontext
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
 import pytest
+import requests
 
 from pact.types import URL, Message
 from pact.verifier import Verifier
@@ -533,3 +536,103 @@ def test_consumer_version(
             if "tag" not in expected and "latest" not in expected:
                 assert "tag" not in actual
                 assert "latest" not in actual
+
+
+def test_async_state_handler(verifier: Verifier) -> None:
+    var: ContextVar[str] = ContextVar("verifier_state_var")
+    calls: list[tuple[str, str, str]] = []
+
+    async def handle_state(state: str, action: str) -> None:
+        await asyncio.sleep(0)
+        calls.append((state, action, var.get()))
+
+    async def handle_named_state(
+        action: str,
+        parameters: dict[str, Any] | None,
+    ) -> None:
+        await asyncio.sleep(0)
+        calls.append(("named", action, f"{var.get()}:{parameters}"))
+
+    verifier.state_handler(handle_state, teardown=True)
+    fn_callback = verifier._state_handler  # noqa: SLF001
+    assert not isinstance(fn_callback, nullcontext)
+
+    token = var.set("ctx-val")
+    try:
+        with fn_callback:
+            resp = requests.post(
+                fn_callback.url,
+                json={"state": "user exists", "action": "setup", "params": None},
+                timeout=2,
+            )
+            assert resp.status_code == 200
+
+        verifier.state_handler({"user exists": handle_named_state}, teardown=True)
+        dict_callback = verifier._state_handler  # noqa: SLF001
+        assert not isinstance(dict_callback, nullcontext)
+        with dict_callback:
+            resp = requests.post(
+                dict_callback.url,
+                json={
+                    "state": "user exists",
+                    "action": "teardown",
+                    "params": {"id": 1},
+                },
+                timeout=2,
+            )
+            assert resp.status_code == 200
+    finally:
+        var.reset(token)
+
+    assert calls == [
+        ("user exists", "setup", "ctx-val"),
+        ("named", "teardown", "ctx-val:{'id': 1}"),
+    ]
+
+
+def test_async_message_handler(verifier: Verifier) -> None:
+    var: ContextVar[str] = ContextVar("verifier_msg_var")
+
+    async def produce_one(name: str, metadata: dict[str, Any] | None) -> Message:
+        await asyncio.sleep(0)
+        return Message(
+            contents=f"{name}:{var.get()}".encode(),
+            metadata=metadata,
+            content_type="text/plain",
+        )
+
+    async def produce_mapped(metadata: dict[str, Any] | None) -> Message:
+        await asyncio.sleep(0)
+        return Message(
+            contents=var.get().encode(),
+            metadata=metadata,
+            content_type="text/plain",
+        )
+
+    token = var.set("msg-ctx")
+    try:
+        verifier.message_handler(produce_one)
+        fn_producer = verifier._message_producer  # noqa: SLF001
+        assert not isinstance(fn_producer, nullcontext)
+        with fn_producer:
+            resp = requests.post(
+                fn_producer.url,
+                json={"description": "hello"},
+                timeout=2,
+            )
+            assert resp.status_code == 200
+            assert resp.content == b"hello:msg-ctx"
+
+        verifier.message_handler({"greeting": produce_mapped})
+        dict_producer = verifier._message_producer  # noqa: SLF001
+        assert not isinstance(dict_producer, nullcontext)
+        with dict_producer:
+            resp = requests.post(
+                dict_producer.url,
+                json={"description": "greeting"},
+                timeout=2,
+            )
+            assert resp.status_code == 200
+            assert resp.content == b"msg-ctx"
+    finally:
+        var.reset(token)
