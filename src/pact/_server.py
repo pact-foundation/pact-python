@@ -22,6 +22,7 @@ process), is _not_ thread-safe.
 from __future__ import annotations
 
 import base64
+import contextvars
 import json
 import logging
 import warnings
@@ -81,6 +82,7 @@ class HandlerHttpServer(ThreadingHTTPServer, Generic[_C]):
                 not used by this class and are passed to the superclass.
         """
         self.handler = handler
+        self.context = contextvars.copy_context()
         super().__init__(*args, **kwargs)
 
 
@@ -285,7 +287,11 @@ class MessageProducerHandler(SimpleHTTPRequestHandler, Generic[_CM]):
         # exception it raises has to be reported as a 500, and not leave the
         # client with a truncated 200 response.
         try:
-            message = self.server.handler(description, data)
+            message = self.server.context.copy().run(
+                self.server.handler,
+                description,
+                data,
+            )
         except Exception as e:
             logger.exception("Message handler for %s raised an exception.", description)
             self.send_error(
@@ -526,7 +532,12 @@ class StateCallbackHandler(SimpleHTTPRequestHandler, Generic[_CN]):
             return
 
         try:
-            self.server.handler(state, action, params)
+            self.server.context.copy().run(
+                self.server.handler,
+                state,
+                action,
+                params,
+            )
         except Exception as e:
             logger.exception("State handler for %s raised an exception.", state)
             self.send_error(

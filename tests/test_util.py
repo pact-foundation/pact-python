@@ -4,7 +4,14 @@ Tests of pact._util functions.
 
 from __future__ import annotations
 
+import asyncio
+import sys
+import threading
+import types
+from contextvars import ContextVar
+from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -15,7 +22,7 @@ from pact._util import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Coroutine, Generator
 
 
 @pytest.mark.parametrize(
@@ -395,3 +402,192 @@ def test_apply_expected(
     expected: Args,
 ) -> None:
     assert apply_args(func, args) == expected
+
+
+class _AsyncFoo:
+    async def __call__(self, a: int, b: int) -> int:
+        await asyncio.sleep(0)
+        return a + b
+
+
+class _CustomAwaitable:
+    def __init__(self, value: int) -> None:
+        self._value = value
+
+    def __await__(self) -> Generator[None, None, int]:
+        if False:
+            yield
+        return self._value
+
+
+def test_apply_args_async_variants() -> None:
+    async def add(a: int, b: int) -> int:
+        await asyncio.sleep(0)
+        return a + b
+
+    async def parallel_sum(x: int, y: int) -> int:
+        first, second = await asyncio.gather(add(x, 1), add(y, 2))
+        return first + second
+
+    def returns_awaitable(value: int) -> _CustomAwaitable:
+        return _CustomAwaitable(value * 2)
+
+    assert apply_args(add, {"a": 1, "b": 2}) == 3
+    assert apply_args(parallel_sum, {"x": 10, "y": 20}) == 33
+    assert apply_args(partial(add, 10), {"b": 5}) == 15
+    assert apply_args(_AsyncFoo(), {"a": 4, "b": 6}) == 10
+    assert apply_args(returns_awaitable, {"value": 7}) == 14
+
+
+def test_apply_args_async_exception() -> None:
+    async def failing() -> None:
+        await asyncio.sleep(0)
+        msg = "boom"
+        raise ValueError(msg)
+
+    with pytest.raises(ValueError, match="boom"):
+        apply_args(failing, {})
+
+
+def test_apply_args_async_context_vars() -> None:
+    counter: ContextVar[int] = ContextVar("counter", default=0)
+
+    async def increment() -> int:
+        counter.set(counter.get() + 1)
+        await asyncio.sleep(0)
+        return counter.get()
+
+    token = counter.set(5)
+    try:
+        assert apply_args(increment, {}) == 6
+        assert counter.get() == 5
+    finally:
+        counter.reset(token)
+
+
+def test_apply_args_async_from_running_loop() -> None:
+    request_id: ContextVar[str] = ContextVar("request_id")
+    thread_results: list[str] = []
+
+    async def handler() -> str:
+        await asyncio.sleep(0)
+        return request_id.get()
+
+    async def main() -> None:
+        token = request_id.set("direct")
+        try:
+            assert apply_args(handler, {}) == "direct"
+        finally:
+            request_id.reset(token)
+
+        def in_thread() -> None:
+            t_token = request_id.set("thread")
+            try:
+                thread_results.append(apply_args(handler, {}))
+            finally:
+                request_id.reset(t_token)
+
+        thread = threading.Thread(target=in_thread)
+        thread.start()
+        thread.join()
+
+    asyncio.run(main())
+    assert thread_results == ["thread"]
+
+
+@pytest.mark.parametrize("runtime", ["trio", "curio"])
+def test_apply_args_runtime_dispatch(
+    monkeypatch: pytest.MonkeyPatch,
+    runtime: str,
+) -> None:
+    calls: list[str] = []
+    active = False
+
+    fake_mod = types.ModuleType(runtime)
+
+    def fake_run(fn: Callable[[], Coroutine[object, object, object]]) -> object:
+        calls.append(runtime)
+        return asyncio.run(fn())
+
+    def fake_helper() -> None:
+        pass
+
+    fake_helper.__module__ = f"{runtime}._timeouts"
+    fake_mod.run = fake_run  # type: ignore[attr-defined]
+    fake_mod.helper = fake_helper  # type: ignore[attr-defined]
+
+    if runtime == "trio":
+        lowlevel = types.ModuleType("trio.lowlevel")
+
+        def current_task() -> object:
+            if not active:
+                raise RuntimeError
+            return object()
+
+        lowlevel.current_task = current_task  # type: ignore[attr-defined]
+        fake_mod.lowlevel = lowlevel  # type: ignore[attr-defined]
+    else:
+        meta = types.ModuleType("curio.meta")
+        meta.curio_running = lambda: active  # type: ignore[attr-defined]
+        fake_mod.meta = meta  # type: ignore[attr-defined]
+
+    monkeypatch.setitem(sys.modules, runtime, fake_mod)
+
+    ns: dict[str, Any] = {runtime: fake_mod, "helper": fake_helper}
+    exec(  # noqa: S102
+        f"async def via_module():\n    _ = {runtime}\n    return 'ok-mod'\n"
+        "async def via_symbol():\n    _ = helper\n    return 'ok-sym'\n",
+        ns,
+    )
+
+    assert apply_args(ns["via_module"], {}) == "ok-mod"
+    assert apply_args(ns["via_symbol"], {}) == "ok-sym"
+    assert calls == [runtime, runtime]
+
+    async def closure_helper() -> str:
+        _ = fake_helper
+        return "from-helper"
+
+    async def recursive_caller(*, recurse: bool = False) -> str:
+        if recurse:
+            return await recursive_caller(recurse=False)
+        return await closure_helper()
+
+    assert apply_args(recursive_caller, {}) == "from-helper"
+    assert calls == [runtime, runtime, runtime]
+
+    async def plain() -> str:
+        return "from-active-loop"
+
+    active = True
+    assert apply_args(plain, {}) == "from-active-loop"
+    assert calls == [runtime, runtime, runtime, runtime]
+
+
+def test_apply_args_missing_runtime_falls_back_to_asyncio(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delitem(sys.modules, "trio", raising=False)
+
+    class Obj:
+        trio = "attribute"
+
+    async def uses_trio_attr() -> str:
+        await asyncio.sleep(0)
+        return Obj().trio
+
+    assert apply_args(uses_trio_attr, {}) == "attribute"
+
+
+def test_apply_args_async_recursive_and_mock_helpers() -> None:
+    mock_helper = AsyncMock(return_value="mocked")
+
+    async def helper_a(*, recurse: bool = False) -> str:
+        if recurse:
+            return await helper_b()
+        return await mock_helper()
+
+    async def helper_b() -> str:
+        return await helper_a(recurse=False)
+
+    assert apply_args(helper_a, {"recurse": True}) == "mocked"
