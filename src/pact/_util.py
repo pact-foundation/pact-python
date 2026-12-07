@@ -9,21 +9,26 @@ notice.
 
 from __future__ import annotations
 
+import asyncio
+import contextvars
+import importlib
 import inspect
 import logging
 import socket
 import sys
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from inspect import Parameter, _ParameterKind
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from pact.__version__ import __version__
 from pact._url import DEFAULT_PORTS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Awaitable, Callable, Mapping
+    from types import CodeType
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +243,24 @@ def find_free_port() -> int:
         return s.getsockname()[1]
 
 
-def apply_args(f: Callable[..., _T], args: Mapping[str, object]) -> _T:  # noqa: C901
+@overload
+def apply_args(
+    f: Callable[..., Awaitable[_T]],
+    args: Mapping[str, object],
+) -> _T: ...
+
+
+@overload
+def apply_args(
+    f: Callable[..., _T | Awaitable[_T]],
+    args: Mapping[str, object],
+) -> _T: ...
+
+
+def apply_args(  # noqa: C901
+    f: Callable[..., _T | Awaitable[_T]],
+    args: Mapping[str, object],
+) -> _T:
     """
     Apply arguments to a function.
 
@@ -246,6 +268,10 @@ def apply_args(f: Callable[..., _T], args: Mapping[str, object]) -> _T:  # noqa:
     intelligently by performing runtime introspection to determine whether
     it is possible to pass arguments by name, and falling back to positional
     arguments if not.
+
+    Synchronous and asynchronous callables (coroutine functions or callables
+    returning an awaitable) are both supported; awaitables are executed on an
+    appropriate event loop (`asyncio`, `trio`, or `curio`).
 
     Args:
         f:
@@ -341,7 +367,153 @@ def apply_args(f: Callable[..., _T], args: Mapping[str, object]) -> _T:  # noqa:
             )
 
     try:
-        return f()
+        return _call_maybe_async(f)
     except Exception:
         logger.exception("Error occurred while calling function %s", f_name)
         raise
+
+
+def _call_maybe_async(f: Callable[[], _T | Awaitable[_T]]) -> _T:
+    """
+    Invoke `f`, running its return value on an event loop if awaitable.
+    """
+    result = f()
+    if inspect.isawaitable(result):
+        return _run_async(result)
+    return result
+
+
+_AsyncRuntime = Literal["asyncio", "trio", "curio"]
+
+
+def _running_async_runtime() -> _AsyncRuntime | None:
+    """
+    Return the async runtime active on the current thread, if any.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        return "asyncio"
+
+    if (trio_mod := sys.modules.get("trio")) is not None:
+        try:
+            trio_mod.lowlevel.current_task()
+        except RuntimeError:
+            pass
+        else:
+            return "trio"
+
+    if (curio_mod := sys.modules.get("curio")) is not None:
+        meta = getattr(curio_mod, "meta", None)
+        if meta is not None and meta.curio_running():
+            return "curio"
+
+    return None
+
+
+def _runtime_from_object(obj: object) -> _AsyncRuntime | None:
+    """
+    Return the async runtime owning `obj`'s module, if `trio` or `curio`.
+    """
+    mod = getattr(obj, "__module__", "") or ""
+    for runtime in ("trio", "curio"):
+        if mod == runtime or mod.startswith(f"{runtime}."):
+            return runtime
+    return None
+
+
+def _coroutine_code(obj: object) -> tuple[CodeType, Mapping[str, Any]] | None:
+    if not inspect.iscoroutinefunction(obj):
+        return None
+    fn = obj.func if isinstance(obj, partial) else obj
+    code = getattr(fn, "__code__", None)
+    f_globals = getattr(fn, "__globals__", None)
+    if code is None or f_globals is None:
+        return None
+    return (code, {**f_globals, **inspect.getclosurevars(fn).nonlocals})
+
+
+def _detect_async_runtime(awaitable: Awaitable[Any]) -> _AsyncRuntime:
+    """
+    Infer which async runtime should execute an awaitable.
+
+    Checks the coroutine's referenced names, closures, and async helpers for
+    `trio` or `curio`, falling back to any active runtime on this thread and
+    finally `asyncio`.
+
+    Args:
+        awaitable:
+            The awaitable to inspect.
+
+    Returns:
+        The inferred runtime name.
+    """
+    if (code := getattr(awaitable, "cr_code", None)) is None:
+        return _running_async_runtime() or "asyncio"
+
+    frame = getattr(awaitable, "cr_frame", None)
+    ns: dict[str, Any] = {
+        **(frame.f_globals if frame is not None else {}),
+        **(frame.f_locals if frame is not None else {}),
+    }
+    seen: set[CodeType] = set()
+    stack: list[tuple[CodeType, Mapping[str, Any]]] = [(code, ns)]
+
+    while stack:
+        cur_code, cur_ns = stack.pop()
+        if cur_code in seen:
+            continue
+        seen.add(cur_code)
+
+        names = set(cur_code.co_names) | set(cur_code.co_freevars)
+        if (
+            direct := next((r for r in ("trio", "curio") if r in names), None)
+        ) is not None:
+            return direct  # type: ignore[return-value]
+        for obj in (cur_ns[n] for n in names if n in cur_ns):
+            if (runtime := _runtime_from_object(obj)) is not None:
+                return runtime
+            if (target := _coroutine_code(obj)) is not None:
+                stack.append(target)
+
+    return _running_async_runtime() or "asyncio"
+
+
+def _run_async(awaitable: Awaitable[_T]) -> _T:
+    """
+    Execute an awaitable synchronously, preserving the caller's `ContextVar`s.
+
+    When called from a thread with a running event loop, dispatches to a worker
+    thread so the active loop does not deadlock.
+
+    Args:
+        awaitable:
+            The awaitable to execute.
+
+    Returns:
+        The awaited result.
+    """
+    runtime = _detect_async_runtime(awaitable)
+
+    async def _runner() -> _T:
+        return await awaitable
+
+    def _run() -> _T:
+        if runtime in ("trio", "curio"):
+            try:
+                mod = importlib.import_module(runtime)
+            except (ImportError, AttributeError):
+                pass
+            else:
+                return mod.run(_runner)  # type: ignore[no-any-return]
+
+        return asyncio.run(_runner())
+
+    ctx = contextvars.copy_context()
+    if _running_async_runtime() is not None:
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            return executor.submit(ctx.run, _run).result()
+
+    return ctx.run(_run)

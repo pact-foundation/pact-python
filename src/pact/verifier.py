@@ -102,7 +102,7 @@ else:
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Awaitable, Iterable
     from typing import Self
 
     # Imported at runtime only by the handler methods: `pact._server` pulls in
@@ -146,7 +146,10 @@ def _invalid_value_msg(name: str, value: object) -> str:
 
 
 def _validate_message_handlers(
-    handler: dict[str, Callable[..., Message] | Message | bytes],
+    handler: dict[
+        str,
+        Callable[..., Message | Awaitable[Message]] | Message | bytes,
+    ],
 ) -> None:
     """
     Check that every value of a message handler dictionary is usable.
@@ -404,8 +407,11 @@ class Verifier:
 
     def message_handler(
         self,
-        handler: Callable[..., Message]
-        | dict[str, Callable[..., Message] | Message | bytes],
+        handler: Callable[..., Message | Awaitable[Message]]
+        | dict[
+            str,
+            Callable[..., Message | Awaitable[Message]] | Message | bytes,
+        ],
     ) -> Self:
         """
         Set the message handler.
@@ -580,7 +586,7 @@ class Verifier:
     @overload
     def state_handler(
         self,
-        handler: Callable[..., None],
+        handler: Callable[..., Awaitable[None] | None],
         *,
         teardown: bool = False,
         body: None = None,
@@ -588,7 +594,7 @@ class Verifier:
     @overload
     def state_handler(
         self,
-        handler: Mapping[str, Callable[..., None]],
+        handler: Mapping[str, Callable[..., Awaitable[None] | None]],
         *,
         teardown: bool = False,
         body: None = None,
@@ -606,8 +612,8 @@ class Verifier:
 
     def state_handler(
         self,
-        handler: Callable[..., None]
-        | Mapping[str, Callable[..., None]]
+        handler: Callable[..., Awaitable[None] | None]
+        | Mapping[str, Callable[..., Awaitable[None] | None]]
         | StateHandlerUrl,
         *,
         teardown: bool = False,
@@ -745,7 +751,7 @@ class Verifier:
 
     def _state_handler_dict(
         self,
-        handler: Mapping[str, Callable[..., None]],
+        handler: Mapping[str, Callable[..., Awaitable[None] | None]],
         *,
         teardown: bool,
     ) -> Self:
@@ -825,7 +831,7 @@ class Verifier:
 
     def _state_handler_function(
         self,
-        handler: Callable[..., None],
+        handler: Callable[..., Awaitable[None] | None],
         *,
         teardown: bool,
     ) -> Self:
