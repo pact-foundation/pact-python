@@ -8,9 +8,14 @@ information to static type checkers like `mypy`.
 
 from __future__ import annotations
 
-from typing import Any, Literal, TypeAlias, TypedDict
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeAlias, TypedDict, TypeVar
 
 from pact._url import URL
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+_T = TypeVar("_T")
 
 Matchable: TypeAlias = Any
 """
@@ -141,6 +146,41 @@ provide a URL endpoint to which the request should be made.
 """
 
 
+class AsyncRunner(Protocol):
+    """
+    Runner for asynchronous state and message handlers.
+
+    A runner takes a zero-argument async function, runs it to completion on an
+    event loop, and returns its result. Pact Python calls the runner from a
+    worker thread with no event loop running, once for each handler call that
+    returns an awaitable.
+
+    `trio.run`, `curio.run` and `anyio.run` satisfy this protocol as they are.
+    `asyncio.run` takes a coroutine object rather than a function, so it needs
+    a wrapper such as `lambda fn: asyncio.run(fn())`. Pact Python uses that
+    wrapper when no runner is given.
+
+    Each call to `asyncio.run`, `trio.run` or `curio.run` starts a fresh event
+    loop. Resources bound to a loop, such as a database pool, cannot be shared
+    between handler calls under these runners. To share them, pass a runner
+    which submits the function to a long-lived loop, for example with
+    [`asyncio.run_coroutine_threadsafe`][asyncio.run_coroutine_threadsafe].
+    """
+
+    def __call__(self, async_fn: Callable[[], Awaitable[_T]], /) -> _T:
+        """
+        Run `async_fn` to completion and return its result.
+
+        Args:
+            async_fn:
+                A zero-argument async function wrapping the handler call.
+
+        Returns:
+            The value returned by the handler.
+        """
+        ...
+
+
 class Unset:
     """
     Special type to represent an unset value.
@@ -178,6 +218,7 @@ differentiate between a `None` value and an unset value.
 __all__ = [
     "UNSET",
     "URL",
+    "AsyncRunner",
     "GeneratorType",
     "Matchable",
     "MatcherType",

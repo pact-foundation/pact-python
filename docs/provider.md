@@ -327,6 +327,44 @@ verifier = (
 verifier.verify()
 ```
 
+### Asynchronous State Handlers
+
+State handlers may be `async` functions, in either the function or dictionary form. This lets a handler set up several pieces of state concurrently:
+
+```python
+import asyncio
+from typing import Literal, Any
+
+from pact import Verifier
+
+
+async def mock_user_exists(
+    action: Literal["setup", "teardown"],
+    parameters: dict[str, Any] | None,
+) -> None:
+    parameters = parameters or {}
+    user_id = parameters.get("id", 123)
+    if action == "setup":
+        await asyncio.gather(
+            UserDb.create(User(id=user_id, name="Test User")),
+            AuditLog.clear(user_id),
+        )
+
+
+verifier = (
+    Verifier("my-provider")
+    .add_transport(url="http://localhost:8080")
+    .add_source("./pacts/")
+    .state_handler({"user exists": mock_user_exists}, teardown=True)
+)
+```
+
+By default, each call runs on a fresh `asyncio` event loop. Handlers written for another runtime pass its runner through the `runner` argument, for example `.state_handler(handlers, teardown=True, runner=trio.run)`. Any function matching [`AsyncRunner`][pact.types.AsyncRunner] works, including `curio.run` and `anyio.run`. The same `runner` argument exists on [`message_handler`][pact.verifier.Verifier.message_handler] for asynchronous message producers.
+
+A fresh event loop per call means resources bound to a loop, such as an async database pool, cannot be created once and reused across handler calls. To share them, pass a runner that submits each call to a long-lived loop you manage.
+
+Handlers see the [`ContextVar`][contextvars.ContextVar] values that were set when [`verify`][pact.verifier.Verifier.verify] was called. Each handler call runs in its own copy of that context, so values a handler sets are not visible to later handler calls.
+
 ### URL-Based State Handler
 
 This approach relies on the provider exposing an HTTP endpoint to manage provider states. This can be necessary if the handler logic cannot be implemented in Python (for example, if the provider is written in a different language).

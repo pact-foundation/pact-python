@@ -108,7 +108,7 @@ if TYPE_CHECKING:
     # Imported at runtime only by the handler methods: `pact._server` pulls in
     # `http.server`, which most verifications never need.
     from pact._server import MessageProducer, StateCallback
-    from pact.types import StateHandlerUrl
+    from pact.types import AsyncRunner, StateHandlerUrl
 
 logger = logging.getLogger(__name__)
 
@@ -412,6 +412,8 @@ class Verifier:
             str,
             Callable[..., Message | Awaitable[Message]] | Message | bytes,
         ],
+        *,
+        runner: AsyncRunner | None = None,
     ) -> Self:
         """
         Set the message handler.
@@ -430,6 +432,11 @@ class Verifier:
             (b) [`Message`][types.Message] dictionaries, or (c) raw bytes. If
             using a producer function, it must be compatible with the
             [`MessageProducerArgs`][types.MessageProducerArgs] type.
+
+        Producer functions may be asynchronous. A producer which returns an
+        awaitable is run to completion by `runner`, and the awaited value is
+        used as the message. See [`AsyncRunner`][types.AsyncRunner] for how
+        each call is run.
 
         ## Implementation
 
@@ -450,6 +457,12 @@ class Verifier:
 
                 This should be a callable or a dictionary mapping message names
                 to callables, Message dicts, or bytes.
+
+            runner:
+                The [`AsyncRunner`][types.AsyncRunner] used for asynchronous
+                producer functions, such as `trio.run`. Defaults to running
+                each call on a fresh `asyncio` event loop. Synchronous
+                producers ignore it.
 
         Raises:
             TypeError:
@@ -480,6 +493,7 @@ class Verifier:
                 return apply_args(
                     handler,
                     MessageProducerArgs(name=name, metadata=metadata),
+                    runner=runner,
                 )
 
             self._message_producer = MessageProducer(_handler)
@@ -510,6 +524,7 @@ class Verifier:
                     return apply_args(
                         val,
                         MessageProducerArgs(name=name, metadata=metadata),
+                        runner=runner,
                     )
                 if isinstance(val, bytes):
                     return Message(contents=val, metadata=None, content_type=None)
@@ -590,6 +605,7 @@ class Verifier:
         *,
         teardown: bool = False,
         body: None = None,
+        runner: AsyncRunner | None = None,
     ) -> Self: ...
     @overload
     def state_handler(
@@ -598,6 +614,7 @@ class Verifier:
         *,
         teardown: bool = False,
         body: None = None,
+        runner: AsyncRunner | None = None,
     ) -> Self: ...
     # Cases where the handler takes a URL. The `body` argument is required in
     # this case.
@@ -608,6 +625,7 @@ class Verifier:
         *,
         teardown: bool = False,
         body: bool,
+        runner: None = None,
     ) -> Self: ...
 
     def state_handler(
@@ -618,6 +636,7 @@ class Verifier:
         *,
         teardown: bool = False,
         body: bool | None = None,
+        runner: AsyncRunner | None = None,
     ) -> Self:
         """
         Set the state handler.
@@ -652,6 +671,12 @@ class Verifier:
         in dictionaries, but other implementation should ensure they can handle
         (or safely ignore) this state name.
 
+        Handler functions may be asynchronous. A handler which returns an
+        awaitable is run to completion by `runner` before the state change is
+        acknowledged, so it can run setup steps concurrently with
+        `asyncio.gather` or a task group. See
+        [`AsyncRunner`][types.AsyncRunner] for how each call is run.
+
         Args:
             handler:
                 The handler for the state changes. This can be one of the
@@ -673,9 +698,15 @@ class Verifier:
                 providing one or more handler functions; and it must be set to a
                 boolean if providing a URL.
 
+            runner:
+                The [`AsyncRunner`][types.AsyncRunner] used for asynchronous
+                handler functions, such as `trio.run`. Defaults to running each
+                call on a fresh `asyncio` event loop. Synchronous handlers
+                ignore it, and it must be left as `None` if providing a URL.
+
         Raises:
             ValueError:
-                If the handler/body combination is invalid.
+                If the handler/body or handler/runner combination is invalid.
 
             TypeError:
                 If the handler type is invalid.
@@ -684,19 +715,30 @@ class Verifier:
             if body is None:
                 msg = "The `body` parameter must be a boolean when providing a URL"
                 raise ValueError(msg)
+            if runner is not None:
+                msg = "The `runner` parameter must be `None` when providing a URL"
+                raise ValueError(msg)
             return self._state_handler_url(handler, teardown=teardown, body=body)
 
         if isinstance(handler, Mapping):
             if body is not None:
                 msg = "The `body` parameter must be `None` when providing a dictionary"
                 raise ValueError(msg)
-            return self._state_handler_dict(handler, teardown=teardown)
+            return self._state_handler_dict(
+                handler,
+                teardown=teardown,
+                runner=runner,
+            )
 
         if callable(handler):
             if body is not None:
                 msg = "The `body` parameter must be `None` when providing a function"
                 raise ValueError(msg)
-            return self._state_handler_function(handler, teardown=teardown)
+            return self._state_handler_function(
+                handler,
+                teardown=teardown,
+                runner=runner,
+            )
 
         msg = "Invalid handler type"
         raise TypeError(msg)
@@ -754,6 +796,7 @@ class Verifier:
         handler: Mapping[str, Callable[..., Awaitable[None] | None]],
         *,
         teardown: bool,
+        runner: AsyncRunner | None,
     ) -> Self:
         """
         Set the state handler to a dictionary of functions.
@@ -775,6 +818,10 @@ class Verifier:
             teardown:
                 Whether to teardown the provider state after an interaction is
                 validated.
+
+            runner:
+                The runner for asynchronous handlers, or `None` for the
+                default.
 
         Returns:
             The verifier instance.
@@ -817,6 +864,7 @@ class Verifier:
             apply_args(
                 handler[state],
                 StateHandlerArgs(state=state, action=action, parameters=parameters),
+                runner=runner,
             )
 
         self._state_handler = StateCallback(_handler)
@@ -834,6 +882,7 @@ class Verifier:
         handler: Callable[..., Awaitable[None] | None],
         *,
         teardown: bool,
+        runner: AsyncRunner | None,
     ) -> Self:
         """
         Set the state handler to a single function.
@@ -852,6 +901,10 @@ class Verifier:
             teardown:
                 Whether to teardown the provider state after an interaction is
                 validated.
+
+            runner:
+                The runner for asynchronous handlers, or `None` for the
+                default.
 
         Returns:
             The verifier instance.
@@ -878,6 +931,7 @@ class Verifier:
             apply_args(
                 handler,
                 StateHandlerArgs(state=state, action=action, parameters=parameters),
+                runner=runner,
             )
 
         self._state_handler = StateCallback(_handler)
