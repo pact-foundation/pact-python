@@ -10,17 +10,14 @@ notice.
 from __future__ import annotations
 
 import asyncio
-import contextvars
-import importlib
 import inspect
 import logging
 import socket
 import sys
 import warnings
-from concurrent.futures import ThreadPoolExecutor
 from functools import partial
 from inspect import Parameter, _ParameterKind
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, overload
+from typing import TYPE_CHECKING, TypeVar, cast, overload
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 from pact.__version__ import __version__
@@ -28,7 +25,8 @@ from pact._url import DEFAULT_PORTS
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Mapping
-    from types import CodeType
+
+    from pact.types import AsyncRunner
 
 logger = logging.getLogger(__name__)
 
@@ -247,6 +245,8 @@ def find_free_port() -> int:
 def apply_args(
     f: Callable[..., Awaitable[_T]],
     args: Mapping[str, object],
+    *,
+    runner: AsyncRunner | None = None,
 ) -> _T: ...
 
 
@@ -254,12 +254,16 @@ def apply_args(
 def apply_args(
     f: Callable[..., _T | Awaitable[_T]],
     args: Mapping[str, object],
+    *,
+    runner: AsyncRunner | None = None,
 ) -> _T: ...
 
 
 def apply_args(  # noqa: C901
     f: Callable[..., _T | Awaitable[_T]],
     args: Mapping[str, object],
+    *,
+    runner: AsyncRunner | None = None,
 ) -> _T:
     """
     Apply arguments to a function.
@@ -269,9 +273,8 @@ def apply_args(  # noqa: C901
     it is possible to pass arguments by name, and falling back to positional
     arguments if not.
 
-    Synchronous and asynchronous callables (coroutine functions or callables
-    returning an awaitable) are both supported; awaitables are executed on an
-    appropriate event loop (`asyncio`, `trio`, or `curio`).
+    If the function returns an awaitable, it is run to completion by `runner`
+    and the awaited value is returned.
 
     Args:
         f:
@@ -281,6 +284,10 @@ def apply_args(  # noqa: C901
             The arguments to apply. The dictionary is ordered such that, if an
             argument cannot be passed by name, it will be passed by position
             as per the order of the keys in the dictionary.
+
+        runner:
+            The [`AsyncRunner`][pact.types.AsyncRunner] used when `f` returns
+            an awaitable. Defaults to a fresh `asyncio` event loop per call.
 
     Returns:
         The result of the function.
@@ -367,153 +374,64 @@ def apply_args(  # noqa: C901
             )
 
     try:
-        return _call_maybe_async(f)
+        return _resolve(f(), runner or _asyncio_runner)
     except Exception:
         logger.exception("Error occurred while calling function %s", f_name)
         raise
 
 
-def _call_maybe_async(f: Callable[[], _T | Awaitable[_T]]) -> _T:
+def _asyncio_runner(async_fn: Callable[[], Awaitable[_T]]) -> _T:
     """
-    Invoke `f`, running its return value on an event loop if awaitable.
+    Run `async_fn` on a fresh `asyncio` event loop.
+
+    Args:
+        async_fn:
+            The async function to run.
+
+    Returns:
+        The value returned by `async_fn`.
     """
-    result = f()
-    if inspect.isawaitable(result):
-        return _run_async(result)
-    return result
 
+    async def _main() -> _T:
+        return await async_fn()
 
-_AsyncRuntime = Literal["asyncio", "trio", "curio"]
-
-
-def _running_async_runtime() -> _AsyncRuntime | None:
-    """
-    Return the async runtime active on the current thread, if any.
-    """
+    main = _main()
     try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        pass
-    else:
-        return "asyncio"
-
-    if (trio_mod := sys.modules.get("trio")) is not None:
-        try:
-            trio_mod.lowlevel.current_task()
-        except RuntimeError:
-            pass
-        else:
-            return "trio"
-
-    if (curio_mod := sys.modules.get("curio")) is not None:
-        meta = getattr(curio_mod, "meta", None)
-        if meta is not None and meta.curio_running():
-            return "curio"
-
-    return None
+        return asyncio.run(main)
+    finally:
+        # `asyncio.run` raises without consuming the coroutine when a loop is
+        # already running; closing it avoids a "never awaited" warning.
+        main.close()
 
 
-def _runtime_from_object(obj: object) -> _AsyncRuntime | None:
+def _resolve(result: _T | Awaitable[_T], runner: AsyncRunner) -> _T:
     """
-    Return the async runtime owning `obj`'s module, if `trio` or `curio`.
-    """
-    mod = getattr(obj, "__module__", "") or ""
-    for runtime in ("trio", "curio"):
-        if mod == runtime or mod.startswith(f"{runtime}."):
-            return runtime
-    return None
+    Return `result`, first running it to completion if it is awaitable.
 
-
-def _coroutine_code(obj: object) -> tuple[CodeType, Mapping[str, Any]] | None:
-    if not inspect.iscoroutinefunction(obj):
-        return None
-    fn = obj.func if isinstance(obj, partial) else obj
-    code = getattr(fn, "__code__", None)
-    f_globals = getattr(fn, "__globals__", None)
-    if code is None or f_globals is None:
-        return None
-    return (code, {**f_globals, **inspect.getclosurevars(fn).nonlocals})
-
-
-def _detect_async_runtime(awaitable: Awaitable[Any]) -> _AsyncRuntime:
-    """
-    Infer which async runtime should execute an awaitable.
-
-    Checks the coroutine's referenced names, closures, and async helpers for
-    `trio` or `curio`, falling back to any active runtime on this thread and
-    finally `asyncio`.
+    Runners such as `trio.run` call a function which must return a coroutine,
+    so the awaitable is wrapped in one regardless of its concrete type.
 
     Args:
-        awaitable:
-            The awaitable to inspect.
+        result:
+            The value returned by a handler.
+
+        runner:
+            The runner to execute an awaitable result with.
 
     Returns:
-        The inferred runtime name.
+        The result, awaited if necessary.
     """
-    if (code := getattr(awaitable, "cr_code", None)) is None:
-        return _running_async_runtime() or "asyncio"
+    if not inspect.isawaitable(result):
+        return cast("_T", result)
 
-    frame = getattr(awaitable, "cr_frame", None)
-    ns: dict[str, Any] = {
-        **(frame.f_globals if frame is not None else {}),
-        **(frame.f_locals if frame is not None else {}),
-    }
-    seen: set[CodeType] = set()
-    stack: list[tuple[CodeType, Mapping[str, Any]]] = [(code, ns)]
+    async def _await() -> _T:
+        return await result
 
-    while stack:
-        cur_code, cur_ns = stack.pop()
-        if cur_code in seen:
-            continue
-        seen.add(cur_code)
-
-        names = set(cur_code.co_names) | set(cur_code.co_freevars)
-        if (
-            direct := next((r for r in ("trio", "curio") if r in names), None)
-        ) is not None:
-            return direct  # type: ignore[return-value]
-        for obj in (cur_ns[n] for n in names if n in cur_ns):
-            if (runtime := _runtime_from_object(obj)) is not None:
-                return runtime
-            if (target := _coroutine_code(obj)) is not None:
-                stack.append(target)
-
-    return _running_async_runtime() or "asyncio"
-
-
-def _run_async(awaitable: Awaitable[_T]) -> _T:
-    """
-    Execute an awaitable synchronously, preserving the caller's `ContextVar`s.
-
-    When called from a thread with a running event loop, dispatches to a worker
-    thread so the active loop does not deadlock.
-
-    Args:
-        awaitable:
-            The awaitable to execute.
-
-    Returns:
-        The awaited result.
-    """
-    runtime = _detect_async_runtime(awaitable)
-
-    async def _runner() -> _T:
-        return await awaitable
-
-    def _run() -> _T:
-        if runtime in ("trio", "curio"):
-            try:
-                mod = importlib.import_module(runtime)
-            except (ImportError, AttributeError):
-                pass
-            else:
-                return mod.run(_runner)  # type: ignore[no-any-return]
-
-        return asyncio.run(_runner())
-
-    ctx = contextvars.copy_context()
-    if _running_async_runtime() is not None:
-        with ThreadPoolExecutor(max_workers=1) as executor:
-            return executor.submit(ctx.run, _run).result()
-
-    return ctx.run(_run)
+    try:
+        return runner(_await)
+    finally:
+        # A runner that fails before awaiting would otherwise leave the
+        # handler's coroutine unawaited. Closing a finished coroutine is a
+        # no-op.
+        if inspect.iscoroutine(result):
+            result.close()

@@ -284,16 +284,16 @@ async def test_callback_preserves_context_vars() -> None:
     try:
         server = StateCallback(handler)
         with server:
-            async with (
-                aiohttp.ClientSession() as session,
-                session.post(
-                    server.url,
-                    json={"state": "s", "action": "setup", "params": {}},
-                ) as response,
-            ):
-                assert response.status == 200
+            async with aiohttp.ClientSession() as session:
+                # The second call must not see the first call's write.
+                for _ in range(2):
+                    async with session.post(
+                        server.url,
+                        json={"state": "s", "action": "setup", "params": {}},
+                    ) as response:
+                        assert response.status == 200
 
-        assert seen == ["expected"]
+        assert seen == ["expected", "expected"]
         assert var.get() == "expected"
     finally:
         var.reset(token)

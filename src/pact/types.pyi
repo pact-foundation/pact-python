@@ -4,12 +4,12 @@
 # As a result, it is safe to perform expensive imports, even if they are not
 # used or available at runtime.
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from datetime import date, datetime, time
 from decimal import Decimal
 from fractions import Fraction
-from typing import Any, Literal, TypeAlias, TypedDict
+from typing import Any, Literal, Protocol, TypeAlias, TypedDict, TypeVar
 
 from pydantic import BaseModel
 
@@ -139,6 +139,11 @@ Instead of providing a function to handle state changes, it is possible to
 provide a URL endpoint to which the request should be made.
 """
 
+_T = TypeVar("_T")
+
+class AsyncRunner(Protocol):
+    def __call__(self, async_fn: Callable[[], Awaitable[_T]], /) -> _T: ...
+
 class Unset: ...
 
 UNSET = Unset()
@@ -146,6 +151,7 @@ UNSET = Unset()
 __all__ = [
     "UNSET",
     "URL",
+    "AsyncRunner",
     "GeneratorType",
     "Matchable",
     "MatcherType",

@@ -5,13 +5,9 @@ Tests of pact._util functions.
 from __future__ import annotations
 
 import asyncio
-import sys
-import threading
-import types
 from contextvars import ContextVar
 from functools import partial
-from typing import TYPE_CHECKING, Any, NamedTuple
-from unittest.mock import AsyncMock
+from typing import TYPE_CHECKING, Any, NamedTuple, TypeVar
 
 import pytest
 
@@ -22,7 +18,9 @@ from pact._util import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine, Generator
+    from collections.abc import Awaitable, Callable, Generator
+
+_R = TypeVar("_R")
 
 
 @pytest.mark.parametrize(
@@ -465,129 +463,66 @@ def test_apply_args_async_context_vars() -> None:
         counter.reset(token)
 
 
-def test_apply_args_async_from_running_loop() -> None:
-    request_id: ContextVar[str] = ContextVar("request_id")
-    thread_results: list[str] = []
-
-    async def handler() -> str:
+def test_apply_args_async_default_runner_rejects_running_loop() -> None:
+    async def handler() -> None:
         await asyncio.sleep(0)
-        return request_id.get()
 
     async def main() -> None:
-        token = request_id.set("direct")
-        try:
-            assert apply_args(handler, {}) == "direct"
-        finally:
-            request_id.reset(token)
-
-        def in_thread() -> None:
-            t_token = request_id.set("thread")
-            try:
-                thread_results.append(apply_args(handler, {}))
-            finally:
-                request_id.reset(t_token)
-
-        thread = threading.Thread(target=in_thread)
-        thread.start()
-        thread.join()
+        with pytest.raises(RuntimeError, match="running event loop"):
+            apply_args(handler, {})
 
     asyncio.run(main())
-    assert thread_results == ["thread"]
 
 
-@pytest.mark.parametrize("runtime", ["trio", "curio"])
-def test_apply_args_runtime_dispatch(
-    monkeypatch: pytest.MonkeyPatch,
-    runtime: str,
-) -> None:
-    calls: list[str] = []
-    active = False
+def test_apply_args_custom_runner() -> None:
+    calls: list[Callable[[], Awaitable[object]]] = []
 
-    fake_mod = types.ModuleType(runtime)
+    def runner(async_fn: Callable[[], Awaitable[_R]]) -> _R:
+        calls.append(async_fn)
 
-    def fake_run(fn: Callable[[], Coroutine[object, object, object]]) -> object:
-        calls.append(runtime)
-        return asyncio.run(fn())
+        async def main() -> _R:
+            return await async_fn()
 
-    def fake_helper() -> None:
-        pass
+        return asyncio.run(main())
 
-    fake_helper.__module__ = f"{runtime}._timeouts"
-    fake_mod.run = fake_run  # type: ignore[attr-defined]
-    fake_mod.helper = fake_helper  # type: ignore[attr-defined]
-
-    if runtime == "trio":
-        lowlevel = types.ModuleType("trio.lowlevel")
-
-        def current_task() -> object:
-            if not active:
-                raise RuntimeError
-            return object()
-
-        lowlevel.current_task = current_task  # type: ignore[attr-defined]
-        fake_mod.lowlevel = lowlevel  # type: ignore[attr-defined]
-    else:
-        meta = types.ModuleType("curio.meta")
-        meta.curio_running = lambda: active  # type: ignore[attr-defined]
-        fake_mod.meta = meta  # type: ignore[attr-defined]
-
-    monkeypatch.setitem(sys.modules, runtime, fake_mod)
-
-    ns: dict[str, Any] = {runtime: fake_mod, "helper": fake_helper}
-    exec(  # noqa: S102
-        f"async def via_module():\n    _ = {runtime}\n    return 'ok-mod'\n"
-        "async def via_symbol():\n    _ = helper\n    return 'ok-sym'\n",
-        ns,
-    )
-
-    assert apply_args(ns["via_module"], {}) == "ok-mod"
-    assert apply_args(ns["via_symbol"], {}) == "ok-sym"
-    assert calls == [runtime, runtime]
-
-    async def closure_helper() -> str:
-        _ = fake_helper
-        return "from-helper"
-
-    async def recursive_caller(*, recurse: bool = False) -> str:
-        if recurse:
-            return await recursive_caller(recurse=False)
-        return await closure_helper()
-
-    assert apply_args(recursive_caller, {}) == "from-helper"
-    assert calls == [runtime, runtime, runtime]
-
-    async def plain() -> str:
-        return "from-active-loop"
-
-    active = True
-    assert apply_args(plain, {}) == "from-active-loop"
-    assert calls == [runtime, runtime, runtime, runtime]
-
-
-def test_apply_args_missing_runtime_falls_back_to_asyncio(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.delitem(sys.modules, "trio", raising=False)
-
-    class Obj:
-        trio = "attribute"
-
-    async def uses_trio_attr() -> str:
+    async def add(a: int, b: int) -> int:
         await asyncio.sleep(0)
-        return Obj().trio
+        return a + b
 
-    assert apply_args(uses_trio_attr, {}) == "attribute"
+    assert apply_args(add, {"a": 1, "b": 2}, runner=runner) == 3
+    assert len(calls) == 1
 
 
-def test_apply_args_async_recursive_and_mock_helpers() -> None:
-    mock_helper = AsyncMock(return_value="mocked")
+def test_apply_args_sync_ignores_runner() -> None:
+    def runner(_async_fn: Callable[[], Awaitable[_R]]) -> _R:
+        msg = "runner must not be called for a sync function"
+        raise AssertionError(msg)
 
-    async def helper_a(*, recurse: bool = False) -> str:
-        if recurse:
-            return await helper_b()
-        return await mock_helper()
+    def add(a: int, b: int) -> int:
+        return a + b
 
-    async def helper_b() -> str:
-        return await helper_a(recurse=False)
+    assert apply_args(add, {"a": 1, "b": 2}, runner=runner) == 3
 
-    assert apply_args(helper_a, {"recurse": True}) == "mocked"
+
+def test_apply_args_trio_runner() -> None:
+    trio = pytest.importorskip("trio")
+    request_id: ContextVar[str] = ContextVar("request_id")
+
+    async def setup(a: int, b: int) -> list[int]:
+        results: list[int] = []
+
+        async def append(value: int) -> None:
+            await trio.sleep(0)
+            results.append(value)
+
+        async with trio.open_nursery() as nursery:
+            nursery.start_soon(append, a)
+            nursery.start_soon(append, b)
+        assert request_id.get() == "outer"
+        return sorted(results)
+
+    token = request_id.set("outer")
+    try:
+        assert apply_args(setup, {"a": 2, "b": 1}, runner=trio.run) == [1, 2]
+    finally:
+        request_id.reset(token)

@@ -107,6 +107,7 @@ test = [
   "pytest-rerunfailures~=16.0",
   "requests~=2.0",
   "testcontainers~=4.0",
+  "trio~=0.0",
 ]
 types = [
   "mypy==2.4.1",

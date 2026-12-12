@@ -15,7 +15,7 @@ import re
 from contextlib import nullcontext
 from contextvars import ContextVar
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeVar
 from unittest.mock import patch
 
 import pytest
@@ -23,6 +23,11 @@ import requests
 
 from pact.types import URL, Message
 from pact.verifier import Verifier
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+_R = TypeVar("_R")
 
 ASSETS_DIR = Path(__file__).parent / "assets"
 
@@ -636,3 +641,55 @@ def test_async_message_handler(verifier: Verifier) -> None:
             assert resp.content == b"msg-ctx"
     finally:
         var.reset(token)
+
+
+def test_handlers_use_custom_runner(verifier: Verifier) -> None:
+    runs: list[str] = []
+
+    def runner(async_fn: Callable[[], Awaitable[_R]]) -> _R:
+        runs.append("run")
+
+        async def main() -> _R:
+            return await async_fn()
+
+        return asyncio.run(main())
+
+    async def handle_state() -> None:
+        await asyncio.sleep(0)
+
+    async def produce(name: str) -> Message:
+        await asyncio.sleep(0)
+        return Message(contents=name.encode(), metadata=None, content_type=None)
+
+    verifier.state_handler(handle_state, teardown=True, runner=runner)
+    state_callback = verifier._state_handler  # noqa: SLF001
+    assert not isinstance(state_callback, nullcontext)
+    with state_callback:
+        resp = requests.post(
+            state_callback.url,
+            json={"state": "user exists", "action": "setup", "params": None},
+            timeout=2,
+        )
+        assert resp.status_code == 200
+
+    verifier.message_handler({"hello": produce}, runner=runner)
+    producer = verifier._message_producer  # noqa: SLF001
+    assert not isinstance(producer, nullcontext)
+    with producer:
+        resp = requests.post(producer.url, json={"description": "hello"}, timeout=2)
+        assert resp.status_code == 200
+        assert resp.content == b"hello"
+
+    assert runs == ["run", "run"]
+
+
+def test_state_handler_url_rejects_runner(verifier: Verifier) -> None:
+    def runner(_async_fn: Callable[[], Awaitable[_R]]) -> _R:
+        raise NotImplementedError
+
+    with pytest.raises(ValueError, match="`runner` parameter must be `None`"):
+        verifier.state_handler(
+            "http://localhost:8080/_pact/state",
+            body=True,
+            runner=runner,  # type: ignore[call-overload]
+        )
