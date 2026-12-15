@@ -12,15 +12,19 @@ import asyncio
 import json
 import nturl2path
 import re
+import threading
 from contextlib import nullcontext
 from contextvars import ContextVar
+from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar
 from unittest.mock import patch
 
 import pytest
 import requests
 
+from pact import Pact, generate, match
 from pact.types import URL, Message
 from pact.verifier import Verifier
 
@@ -693,3 +697,89 @@ def test_state_handler_url_rejects_runner(verifier: Verifier) -> None:
             body=True,
             runner=runner,  # type: ignore[call-overload]
         )
+
+
+def _setup_returns_task_id(
+    action: Literal["setup", "teardown"],
+    seen_task_ids: list[str],
+) -> dict[str, str] | None:
+    if action == "setup":
+        seen_task_ids.append("task-from-state")
+        return {"taskId": "task-from-state"}
+    return None
+
+
+async def _async_setup_returns_task_id(
+    action: Literal["setup", "teardown"],
+    seen_task_ids: list[str],
+) -> dict[str, str] | None:
+    await asyncio.sleep(0)
+    return _setup_returns_task_id(action, seen_task_ids)
+
+
+@pytest.mark.parametrize(
+    ("as_dict", "is_async"),
+    [
+        pytest.param(False, False, id="function"),
+        pytest.param(True, False, id="dict"),
+        pytest.param(False, True, id="async-function"),
+    ],
+)
+def test_state_handler_return_value_injects_provider_state(
+    tmp_path: Path,
+    *,
+    as_dict: bool,
+    is_async: bool,
+) -> None:
+    pact = Pact("task-consumer", "task-provider").with_specification("V4")
+    (
+        pact
+        .upon_receiving("a request for an existing task")
+        .given("a task exists")
+        .with_request(
+            "GET",
+            match.like(
+                "/tasks/example-id",
+                generator=generate.provider_state("/tasks/${taskId}"),
+            ),
+        )
+        .will_respond_with(200)
+    )
+    with pact.serve() as srv:
+        requests.get(f"{srv.url}/tasks/example-id", timeout=5)
+    pact.write_file(tmp_path)
+
+    seen_paths: list[str] = []
+
+    class Provider(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen_paths.append(self.path)
+            self.send_response(200 if self.path == "/tasks/task-from-state" else 404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    provider = ThreadingHTTPServer(("127.0.0.1", 0), Provider)
+    threading.Thread(target=provider.serve_forever, daemon=True).start()
+
+    seen_task_ids: list[str] = []
+    setup = partial(
+        _async_setup_returns_task_id if is_async else _setup_returns_task_id,
+        seen_task_ids=seen_task_ids,
+    )
+    verifier = (
+        Verifier("task-provider", host="127.0.0.1")
+        .add_transport(url=f"http://127.0.0.1:{provider.server_address[1]}")
+        .add_source(tmp_path)
+    )
+    if as_dict:
+        verifier.state_handler({"a task exists": setup}, teardown=True)
+    else:
+        verifier.state_handler(setup, teardown=True)
+
+    try:
+        verifier.verify()
+    finally:
+        provider.shutdown()
+
+    assert seen_task_ids == ["task-from-state"]
+    assert seen_paths == ["/tasks/task-from-state"]

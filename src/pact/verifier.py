@@ -256,9 +256,9 @@ class Verifier:
         self._message_producer: (
             MessageProducer[Callable[..., Message]] | nullcontext[None]
         ) = nullcontext()
-        self._state_handler: StateCallback[Callable[..., None]] | nullcontext[None] = (
-            nullcontext()
-        )
+        self._state_handler: (
+            StateCallback[Callable[..., Mapping[str, Any] | None]] | nullcontext[None]
+        ) = nullcontext()
         self._disable_ssl_verification = False
         self._request_timeout = 5000
         # Using a broker source requires knowing the provider name, which is
@@ -601,7 +601,9 @@ class Verifier:
     @overload
     def state_handler(
         self,
-        handler: Callable[..., Awaitable[None] | None],
+        handler: Callable[
+            ..., Mapping[str, Any] | Awaitable[Mapping[str, Any] | None] | None
+        ],
         *,
         teardown: bool = False,
         body: None = None,
@@ -610,7 +612,12 @@ class Verifier:
     @overload
     def state_handler(
         self,
-        handler: Mapping[str, Callable[..., Awaitable[None] | None]],
+        handler: Mapping[
+            str,
+            Callable[
+                ..., Mapping[str, Any] | Awaitable[Mapping[str, Any] | None] | None
+            ],
+        ],
         *,
         teardown: bool = False,
         body: None = None,
@@ -630,8 +637,15 @@ class Verifier:
 
     def state_handler(
         self,
-        handler: Callable[..., Awaitable[None] | None]
-        | Mapping[str, Callable[..., Awaitable[None] | None]]
+        handler: Callable[
+            ..., Mapping[str, Any] | Awaitable[Mapping[str, Any] | None] | None
+        ]
+        | Mapping[
+            str,
+            Callable[
+                ..., Mapping[str, Any] | Awaitable[Mapping[str, Any] | None] | None
+            ],
+        ]
         | StateHandlerUrl,
         *,
         teardown: bool = False,
@@ -665,6 +679,12 @@ class Verifier:
         [`StateHandlerArgs`][types.StateHandlerArgs]. If the function has
         additional arguments, these must either have default values, or be
         filled by using the [`partial`][functools.partial] function.
+
+        A handler function, synchronous or asynchronous, may return a mapping
+        of values. These are sent to
+        Pact as the state change response, and fill in any values the consumer
+        defined with [`generate.provider_state`][pact.generate.provider_state].
+        Any other return value is ignored.
 
         Pact also uses a special state denoted with the empty string `""`. This
         is used as a generic test setup/teardown handler. This key is optional
@@ -793,7 +813,12 @@ class Verifier:
 
     def _state_handler_dict(
         self,
-        handler: Mapping[str, Callable[..., Awaitable[None] | None]],
+        handler: Mapping[
+            str,
+            Callable[
+                ..., Mapping[str, Any] | Awaitable[Mapping[str, Any] | None] | None
+            ],
+        ],
         *,
         teardown: bool,
         runner: AsyncRunner | None,
@@ -848,9 +873,9 @@ class Verifier:
             state: str,
             action: Literal["setup", "teardown"],
             parameters: dict[str, Any] | None,
-        ) -> None:
+        ) -> Mapping[str, Any] | None:
             if state == "" and state not in handler:
-                return
+                return None
 
             logger.debug(
                 "Calling state handler function for state %r",
@@ -861,7 +886,7 @@ class Verifier:
                 },
             )
 
-            apply_args(
+            return apply_args(
                 handler[state],
                 StateHandlerArgs(state=state, action=action, parameters=parameters),
                 runner=runner,
@@ -879,7 +904,9 @@ class Verifier:
 
     def _state_handler_function(
         self,
-        handler: Callable[..., Awaitable[None] | None],
+        handler: Callable[
+            ..., Mapping[str, Any] | Awaitable[Mapping[str, Any] | None] | None
+        ],
         *,
         teardown: bool,
         runner: AsyncRunner | None,
@@ -927,8 +954,8 @@ class Verifier:
             state: str,
             action: Literal["setup", "teardown"],
             parameters: dict[str, Any] | None,
-        ) -> None:
-            apply_args(
+        ) -> Mapping[str, Any] | None:
+            return apply_args(
                 handler,
                 StateHandlerArgs(state=state, action=action, parameters=parameters),
                 runner=runner,
