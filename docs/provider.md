@@ -383,3 +383,22 @@ verifier = (
 ```
 
 The state setup endpoint should handle POST requests with the state information if `body=True` is set; otherwise, the state information will be passed through query parameters and headers.
+
+### Injecting Values from Provider States
+
+A consumer can mark a value with `generate.provider_state("${expression}")` when the real value is only known once the provider state exists, such as a database-generated ID. The verifier fills in these expressions from the values the state handler returns.
+
+Function- and dictionary-based handlers return a dictionary of values from the `setup` action:
+
+```python
+def mock_task_exists(
+    action: Literal["setup", "teardown"],
+    parameters: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    if action == "setup":
+        task = TaskDb.create(Task(title="Write tests"))
+        return {"taskId": task.id}
+    return None
+```
+
+A consumer request to `generate.provider_state("/tasks/${taskId}")` is then replayed against `/tasks/<task.id>`. Asynchronous handlers return the dictionary the same way. Return values other than a dictionary are ignored. A URL-based handler supplies the same values as the JSON body of its response.
