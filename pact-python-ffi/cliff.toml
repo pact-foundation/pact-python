@@ -44,11 +44,19 @@ body = """
                 {% endif %}\
     {% endfor %}
 {% endfor %}
-{% if github.contributors %}\
+{#- A commit whose author email has no linked GitHub account has no username, so the PR author stands in. -#}
+{% set_global contributors = [] %}\
+{% for commit in commits | filter(attribute="remote") %}\
+    {% for login in [commit.remote.username, commit.remote.pr_author] %}\
+        {% if login and login is not ending_with("[bot]") %}\
+            {% set_global contributors = contributors | concat(with=login) %}\
+        {% endif %}\
+    {% endfor %}\
+{% endfor %}\
+{% if contributors %}
     ### Contributors
-    {% for contributor in github.contributors %}\
-        {% if contributor.username and contributor.username is ending_with("[bot]") %}{% continue %}{% endif %}
-        -   @{{ contributor.username }}\
+    {% for contributor in contributors | unique %}
+        -   @{{ contributor }}\
     {% endfor %}
 {% endif %}
 
