@@ -66,11 +66,20 @@ plugins:
   - llmstxt:
       full_output: llms-full.txt
       sections:
+        Guides:
+          - README.md
+          - consumer.md
+          - provider.md
+          - logging.md
+          - releases.md
+          - MIGRATION.md
+          - CONTRIBUTING.md
         Usage documentation:
           - api/*.md
           - api/**/*.md
         Examples:
           - examples/*.md
+          - examples/**/*.md
   - social
   - blog:
       blog_toc: true
@@ -131,16 +140,20 @@ theme:
     repo: fontawesome/brands/github
 
   features:
+    - content.action.copy
     - content.action.edit
     - content.action.view
     - content.code.annotate
     - content.code.copy
     - content.code.select
+    - content.footnote.tooltips
     - content.tooltips
     - content.tabs.link
     - navigation.indexes
     - navigation.instant
+    - navigation.instant.prefetch
     - navigation.instant.progress
+    - navigation.path
     - navigation.sections
     - navigation.tabs
     - navigation.top
