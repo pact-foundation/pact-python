@@ -95,3 +95,14 @@ repo = "local"
     | ^examples/plugins/proto/.*_pb2(_grpc)?\.py
   )'''
   stages = ["pre-push"]
+
+  [[repos.hooks]]
+  # Regenerates the docs/ stubs that include Markdown and API docs from
+  # elsewhere in the repository. Fails when any stub changes.
+  id = "docs-stubs"
+  name = "docs stubs"
+  entry = "python scripts/docs_stubs.py"
+  language = "python"
+  additional_dependencies = ["griffe==2.4.1"]
+  pass_filenames = false
+  files = '\.(md|py)$'
