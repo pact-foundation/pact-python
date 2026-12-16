@@ -103,7 +103,7 @@ test = [
   "trio~=0.0",
 ]
 types = [
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   "types-grpcio~=1.0",
   "types-protobuf~=7.34",
   "types-requests~=2.0",
