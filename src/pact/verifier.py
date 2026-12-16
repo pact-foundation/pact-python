@@ -683,7 +683,7 @@ class Verifier:
         A handler function, synchronous or asynchronous, may return a mapping
         of values. These are sent to
         Pact as the state change response, and fill in any values the consumer
-        defined with [`generate.provider_state`][pact.generate.provider_state].
+        defined with [`generate.provider_state`][generate.provider_state].
         Any other return value is ignored.
 
         Pact also uses a special state denoted with the empty string `""`. This
