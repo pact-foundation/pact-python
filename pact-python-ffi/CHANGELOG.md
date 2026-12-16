@@ -8,6 +8,21 @@ Note that this _only_ includes changes to the Python FFI interface. For changes 
 <!-- markdownlint-disable emphasis-style -->
 <!-- markdownlint-disable strong-style -->
 
+## [pact-python-ffi/0.5.14.1] _2026-12-16_
+
+### ⚙️ Miscellaneous Tasks
+
+-   _(release)_ Credit PR authors when a commit has no GitHub login
+-   _(release)_ Pact-python-ffi v0.5.14.0
+
+### � Other
+
+-   _(docs)_ Switch from MkDocs to Zensical
+
+### Contributors
+
+-   @JP-Ellis
+
 ## [pact-python-ffi/0.5.14.0] _2026-12-16_
 
 ### ⚙️ Miscellaneous Tasks
