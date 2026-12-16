@@ -7,9 +7,9 @@ date:
 
 # Pact Logs through native Python logging
 
-Pact Python now integrates directly with Python's native [`logging`][logging]
+Pact Python now integrates directly with Python's native [`logging`](https://docs.python.org/3/library/logging.html)
 module. As a result, test harnesses like [Pytest](https://docs.pytest.org) and
-[`unittest`][unittest] are now significantly quieter when tests pass, and only
+[`unittest`](https://docs.python.org/3/library/unittest.html) are now significantly quieter when tests pass, and only
 the relevant logs are shown on failure, as capture through the test harness. We
 really hope this improves the developer (and agentic) experience!
 
