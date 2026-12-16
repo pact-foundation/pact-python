@@ -6,6 +6,45 @@ All notable changes to this project will be documented in this file.
 <!-- markdownlint-disable emphasis-style -->
 <!-- markdownlint-disable strong-style -->
 
+## [pact-python/4.3.0] _2026-12-16_
+
+### 🚀 Features
+
+-   Support async state and message handlers
+
+### 🐛 Bug Fixes
+
+-   Let state handlers supply provider state values
+
+### 🚜 Refactor
+
+-   Run async handlers with an explicit runner
+
+### 📚 Documentation
+
+-   _(examples)_ Add a binary payloads example with matching rules
+-   Use the emphasis-style rule name in disable comments
+-   Fix provider_state cross-reference in Verifier
+-   _(blog)_ Link stdlib modules by URL in the logging post
+-   Enable page copy, breadcrumbs, footnote tooltips and prefetch
+
+### � Other
+
+-   _(docs)_ Switch from MkDocs to Zensical
+
+### 🛠️ Miscellaneous Tasks
+
+-   _(release)_ Diff pact.h and bump doc links in FFI release PRs
+-   Replace markdownlint-cli2 with rumdl
+-   Remove VS Code configuration
+-   _(release)_ Credit PR authors when a commit has no GitHub login
+
+### Contributors
+
+-   @YauheniPo
+-   @JP-Ellis
+-   @Nikhil172913832
+
 ## [pact-python/4.2.0] _2026-10-23_
 
 ### 🚀 Features
