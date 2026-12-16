@@ -130,11 +130,11 @@ Watch our <a href="https://www.youtube.com/playlist?list=PLwy9Bnco-IpfZ72VQ7hce8
 This readme provides a high-level overview of the Pact Python library. For detailed documentation, please refer to the [full Pact Python documentation](https://pact-foundation.github.io/pact-python). For a more general overview of Pact and the rest of the ecosystem, please refer to the [Pact documentation](https://docs.pact.io).
 
 -   [Installation](#installation)
--   [Consumer testing](docs/consumer.md)
--   [Provider testing](docs/provider.md)
+-   [Consumer testing](https://pact-foundation.github.io/pact-python/consumer/)
+-   [Provider testing](https://pact-foundation.github.io/pact-python/provider/)
 -   [Examples](examples/README.md)
 
-Documentation for the API is generated from the docstrings in the code which you can view at [`pact-foundation.github.io/pact-python/pact`](https://pact-foundation.github.io/pact-python/api).
+Documentation for the API is generated from the docstrings in the code which you can view at [`pact-foundation.github.io/pact-python/api`](https://pact-foundation.github.io/pact-python/api).
 
 ### Need Help
 

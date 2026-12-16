@@ -72,16 +72,9 @@ docs = [
   "griffe-inherited-method-crossrefs==0.0.1.4",
   "griffe-pydantic==1.3.2",
   "griffe-warnings-deprecated==1.1.2",
-  "mkdocs==1.6.1",
-  "mkdocs-gen-files==0.6.1",
-  "mkdocs-github-admonitions-plugin==0.1.2",
-  "mkdocs-literate-nav==0.6.3",
-  "mkdocs-llmstxt==0.5.1",
-  "mkdocs-material[recommended,git,imaging]==9.8.2",
-  "mkdocs-section-index==0.3.12",
   "mkdocstrings[python]==1.0.8",
-  "pathspec==1.1.1",
   "pygments-ansi-color==0.3.0",
+  "zensical==0.1.6",
 ]
 example = [
   "fastapi~=0.0",
@@ -157,8 +150,8 @@ __version_tuple__ = version_tuple = tuple(
 
         [tool.hatch.envs.default.scripts]
         all = ["example", "format", "lint", "test", "typecheck"]
-        docs = "mkdocs serve {args}"
-        docs-build = "mkdocs build {args}"
+        docs = "zensical serve {args}"
+        docs-build = "zensical build {args}"
         example = "pytest examples/ {args}"
         format = "ruff format {args}"
         lint = "ruff check --output-format=full --show-fixes {args}"

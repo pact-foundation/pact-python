@@ -13,11 +13,6 @@ disable = [
   "MD076",
 ]
 
-[per-file-ignores]
-# Docs link to pages that MkDocs generates at build time.
-"docs/**/*.md" = ["MD057"]
-"pact-python-ffi/docs/**/*.md" = ["MD057"]
-
 [ul-indent]
 indent = 4
 style = "fixed"
