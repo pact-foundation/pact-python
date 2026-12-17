@@ -74,7 +74,7 @@ docs = [
   "griffe-warnings-deprecated==1.1.2",
   "mkdocstrings[python]==1.0.8",
   "pygments-ansi-color==0.3.0",
-  "zensical==0.1.6",
+  "zensical==0.1.7",
 ]
 example = [
   "fastapi~=0.0",
