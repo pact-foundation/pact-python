@@ -7,7 +7,7 @@ applyTo: "**/*.py"
 
 ## Documentation
 
--   MkDocs-Material is used for documentation generation, allowing for Markdown formatting in docstrings.
+-   Zensical is used for documentation generation, allowing for Markdown formatting in docstrings.
 -   All functions must have Google-style, Markdown-compatible docstrings with proper formatting (note whitespace and indentation as shown):
 
     ```python
