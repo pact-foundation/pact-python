@@ -20,12 +20,6 @@ hooks = [
   { id = "trailing-whitespace" },
 ]
 
-# YAML formatting
-[[repos]]
-repo = "https://github.com/lyz-code/yamlfix/"
-rev = "1.19.1"
-hooks = [{ id = "yamlfix" }]
-
 [[repos]]
 repo = "https://gitlab.com/bmares/check-json5"
 rev = "v1.0.1"
@@ -37,7 +31,7 @@ hooks = [
 
 [[repos]]
 repo = "https://github.com/biomejs/pre-commit"
-rev = "v2.6.8"
+rev = "v2.6.12"
 hooks = [{ id = "biome-check" }]
 
 [[repos]]
