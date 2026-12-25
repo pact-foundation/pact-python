@@ -45,8 +45,8 @@ plugins:
             show_symbol_type_toc: true
             # Members
             filters:
-              - '!^_'
-              - '!^__'
+              - "!^_"
+              - "!^__"
             # Docstrings
             docstring_style: google
             docstring_options:
@@ -169,14 +169,14 @@ theme:
       toggle:
         icon: material/brightness-auto
         name: Switch to light mode
-    - media: '(prefers-color-scheme: light)'
+    - media: "(prefers-color-scheme: light)"
       scheme: default
       primary: cyan
       accent: cyan
       toggle:
         icon: material/weather-sunny
         name: Switch to dark mode
-    - media: '(prefers-color-scheme: dark)'
+    - media: "(prefers-color-scheme: dark)"
       scheme: slate
       primary: cyan
       accent: cyan
