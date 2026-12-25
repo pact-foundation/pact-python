@@ -3,8 +3,8 @@ name: 🐛 Bug Report
 description: Submit a bug report to help us improve
 
 labels:
-  - bug
-  - triage
+  - type:bug
+  - status:triage
 
 body:
   - type: markdown

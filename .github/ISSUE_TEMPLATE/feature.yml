@@ -3,8 +3,8 @@ name: 💡 Feature design / RFC
 description: Submit a detailed feature request with a concrete proposal
 
 labels:
-  - feature
-  - triage
+  - type:feature
+  - status:triage
 
 body:
   - type: markdown
