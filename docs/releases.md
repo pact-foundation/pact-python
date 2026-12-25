@@ -56,7 +56,7 @@ The `prepare` job runs `scripts/release.py prepare <package>`, which:
 
 The release PR gives maintainers an opportunity to review and manually adjust the changelog before it is published.
 
-A PAT (`GH_TOKEN`) is used to create/update the release PR so that the PR triggers the expected downstream workflow runs (GitHub's loop-prevention rules block `GITHUB_TOKEN`-triggered events from starting new workflow runs).
+A GitHub App token (`GH_TOKEN`) is used to create/update the release PR so that the PR triggers the expected downstream workflow runs (GitHub's loop-prevention rules block `GITHUB_TOKEN`-triggered events from starting new workflow runs).
 
 ### Stage 2: Tag
 
@@ -64,7 +64,7 @@ Triggered when the release PR is merged (GitHub fires a `pull_request` event wit
 
 The `tag` job runs `scripts/release.py tag <package>`, which reads the version from `pyproject.toml` on `main` and pushes a git tag of the form `<package>/<version>` (e.g. `pact-python/3.2.2`).
 
-A PAT (`GH_TOKEN`) is used instead of the default `GITHUB_TOKEN` so that the tag push is able to trigger the downstream Stage 3 workflow run (GitHub's loop-prevention rules block `GITHUB_TOKEN`-triggered events from starting new workflow runs).
+A GitHub App token (`GH_TOKEN`) is used instead of the default `GITHUB_TOKEN` so that the tag push is able to trigger the downstream Stage 3 workflow run (GitHub's loop-prevention rules block `GITHUB_TOKEN`-triggered events from starting new workflow runs).
 
 ### Stage 3: Publish
 

@@ -37,15 +37,10 @@ The code within the examples is intended to be well-documented and you are encou
     -   **Provider** to a frontend client
     -   **Consumer** of an upstream auth service
 
-### Message Examples
-
--   **Location**: `examples/message/`
--   **Status**: 🚧 To be updated
-
 ### Plugin Examples
 
--   **Location**: `examples/plugins/`
--   **Status**: 🚧 To be updated
+-   **Location**: `examples/plugins/protobuf/`
+-   **Purpose**: Protocol Buffers messages sent over HTTP, using the protobuf plugin
 
 ## Running Examples
 
