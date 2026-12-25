@@ -37,6 +37,12 @@ The code within the examples is intended to be well-documented and you are encou
     -   **Provider** to a frontend client
     -   **Consumer** of an upstream auth service
 
+#### [requests and FastAPI with XML](./http/xml_example/README.md)
+
+-   **Location**: `examples/http/xml_example/`
+-   **Consumer**: requests-based HTTP client that parses XML responses
+-   **Provider**: FastAPI-based HTTP server that returns XML
+
 ### Plugin Examples
 
 -   **Location**: `examples/plugins/protobuf/`
