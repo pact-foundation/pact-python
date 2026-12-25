@@ -6,6 +6,26 @@ All notable changes to this project will be documented in this file.
 <!-- markdownlint-disable emphasis-style -->
 <!-- markdownlint-disable strong-style -->
 
+## [pact-python/4.3.1] _2026-12-25_
+
+### 🎨 Styling
+
+-   Reformat YAML with Biome
+
+### 📚 Documentation
+
+-   Correct references to removed tooling and files
+-   Document the docs stubs and list the XML example
+
+### 🛠️ Miscellaneous Tasks
+
+-   Use existing labels in the issue templates
+-   Format YAML with Biome
+
+### Contributors
+
+-   @JP-Ellis
+
 ## [pact-python/4.3.0] _2026-12-16_
 
 ### 🚀 Features
