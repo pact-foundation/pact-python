@@ -273,9 +273,3 @@ __version_tuple__ = version_tuple = tuple(
 
     [tool.uv.workspace]
     members = ["pact-python-ffi"]
-
-  [tool.yamlfix]
-  line_length = 100
-  section_whitelines = 1
-  sequence_style = "block_style"
-  whitelines = 1
