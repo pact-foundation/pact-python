@@ -8,6 +8,16 @@ Note that this _only_ includes changes to the Python FFI interface. For changes 
 <!-- markdownlint-disable emphasis-style -->
 <!-- markdownlint-disable strong-style -->
 
+## [pact-python-ffi/0.5.14.1] _2026-12-25_
+
+### 📚 Documentation
+
+-   Correct references to removed tooling and files
+
+### Contributors
+
+-   @JP-Ellis
+
 ## [pact-python-ffi/0.5.14.0] _2026-12-16_
 
 ### ⚙️ Miscellaneous Tasks
