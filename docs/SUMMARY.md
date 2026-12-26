@@ -2,6 +2,7 @@
 
 -   [Home](README.md)
     -   [Consumer](consumer.md)
+    -   [Message Pacts](messages.md)
     -   [Provider](provider.md)
     -   [Logging](logging.md)
     -   [Releases](releases.md)
