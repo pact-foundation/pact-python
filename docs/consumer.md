@@ -35,7 +35,7 @@ The core logic is implemented in Rust and exposed to Python through the [core Pa
 
 > [!NOTE]
 >
-> For asynchronous interactions (e.g., message queues), the consumer refers to the service that processes the messages. This is not covered here, but further information is available in the [Message Pact](https://docs.pact.io/getting_started/how_pact_works#non-http-testing-message-pact) section of the Pact documentation.
+> For asynchronous interactions (e.g., message queues), the consumer refers to the service that processes the messages. See [Message Pacts](messages.md) for how to test asynchronous and synchronous messages with Pact Python. Further information is also available in the [Message Pact](https://docs.pact.io/getting_started/how_pact_works#non-http-testing-message-pact) section of the Pact documentation.
 
 ## Writing the Test
 
