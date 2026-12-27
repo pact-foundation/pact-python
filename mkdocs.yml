@@ -69,6 +69,7 @@ plugins:
         Guides:
           - README.md
           - consumer.md
+          - messages.md
           - provider.md
           - logging.md
           - releases.md

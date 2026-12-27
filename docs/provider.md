@@ -2,6 +2,8 @@
 
 Pact is a consumer-driven contract testing tool. The consumer specifies the expected interactions with the provider, which are used to create a contract. This contract is then used to verify that the provider behaves as expected.
 
+The examples on this page use an HTTP provider. For providers that produce messages, see [Message Pacts](messages.md#verify-the-provider).
+
 /// html | div[align="center"]
 
 ```mermaid
