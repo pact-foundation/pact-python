@@ -335,26 +335,33 @@ verifier = (
 ```
 
 ```python title="v3 - Function"
-def handler(name, params=None):
-    if name == "user exists":
+def handler(state, parameters):
+    parameters = parameters or {}
+    if state == "user exists":
         # Set up user in database/mock
-        create_user(params.get("id", 123))
-    elif name == "no users exist":
+        create_user(parameters.get("id", 123))
+    elif state == "no users exist":
         # Clear users
         clear_users()
 
-    verifier = (
-        Verifier("my-provider")
-        .add_transport(url="http://localhost:8080")
-        .state_handler(handler)
-        .add_source("./pacts/")
-    )
+
+verifier = (
+    Verifier("my-provider")
+    .add_transport(url="http://localhost:8080")
+    .state_handler(handler)
+    .add_source("./pacts/")
+)
 ```
 
 ```python title="v3 - Mapping"
+def user_exists(parameters):
+    parameters = parameters or {}
+    create_user(parameters.get("id", 123))
+
+
 state_handlers = {
-    "user exists": lambda name, params: create_user(params.get("id", 123)),
-    "no users exist": lambda name, params: clear_users(),
+    "user exists": user_exists,
+    "no users exist": clear_users,
 }
 
 verifier = (
