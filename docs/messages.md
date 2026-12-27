@@ -77,7 +77,7 @@ def test_user_created_message() -> None:
 
 5.  `verify` calls the handler once for each asynchronous message interaction. If the handler raises an exception, verification fails with a `PactVerificationError`. Pass `raises=False` to receive the list of errors instead of raising.
 
-6.  `write_file` writes the Pact file that the provider test later verifies. `verify` does not write it.
+6.  `write_file` writes the Pact file that the provider test later verifies. `verify` does not write it. In a larger test suite, the `Pact` instance is typically created in a fixture, which calls `write_file` during clean-up. See the [consumer test](consumer.md#consumer-test) for an example.
 
 Asynchronous messages have no response, so there is no `will_respond_with` call.
 
