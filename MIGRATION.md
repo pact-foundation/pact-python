@@ -378,11 +378,21 @@ These functions run in the test process, so any side effects must be properly sh
 Message verification is now much more straightforward in v3, with a a similar interface to HTTP verification and fixes a number of issues and deficiencies present in the v2 implementation (including the swapped behaviour of `expects_to_receive` and `given`, and the lack of support for matchers and generators).
 
 ```python title="v3 - Functional Handler"
-def message_handler(description, metadata):
-    if description == "user created event":
-        return {"id": 123, "name": "Alice", "event": "created"}
-    elif description == "user deleted event":
-        return {"id": 123, "event": "deleted"}
+import json
+
+
+def message_handler(name, metadata):
+    if name == "user created event":
+        body = {"id": 123, "name": "Alice", "event": "created"}
+    elif name == "user deleted event":
+        body = {"id": 123, "event": "deleted"}
+    else:
+        raise ValueError(f"Unknown message: {name}")
+    return {
+        "contents": json.dumps(body).encode(),
+        "metadata": None,
+        "content_type": "application/json",
+    }
 
 
 verifier = (
@@ -391,13 +401,27 @@ verifier = (
 ```
 
 ```python title="v3 - Dictionary Mapping"
+def user_deleted(metadata):
+    return {
+        "contents": b'{"id": 123, "event": "deleted"}',
+        "metadata": None,
+        "content_type": "application/json",
+    }
+
+
 messages = {
-    "user created event": {"id": 123, "name": "Alice", "event": "created"},
-    "user deleted event": lambda desc, meta: {"id": 123, "event": "deleted"},
+    "user created event": {
+        "contents": b'{"id": 123, "name": "Alice", "event": "created"}',
+        "metadata": None,
+        "content_type": "application/json",
+    },
+    "user deleted event": user_deleted,
 }
 
 verifier = Verifier("my-provider").message_handler(messages).add_source("./pacts/")
 ```
+
+See [Message Pacts](https://pact-foundation.github.io/pact-python/messages/) for a full guide to testing messages.
 
 #### Running Verification
 
