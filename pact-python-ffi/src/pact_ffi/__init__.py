@@ -182,6 +182,9 @@ Missing values are passed as empty strings.
 
 
 class AsynchronousMessage:
+    # Set on items which point into data owned by an iterator
+    _iterator: PactAsyncMessageIterator | None = None
+
     def __init__(self, ptr: cffi.FFI.CData, *, owned: bool = False) -> None:
         """
         Initialise a new Asynchronous Message.
@@ -1051,6 +1054,9 @@ class PactInteraction:
     Full support requires additional upstream library development.
     """
 
+    # Set on items which point into data owned by an iterator
+    _iterator: PactInteractionIterator | PactMessageIterator | None = None
+
     def __init__(self, ptr: cffi.FFI.CData, *, owned: bool = False) -> None:
         """
         Initialise a new Pact Interaction.
@@ -1570,6 +1576,9 @@ class ProviderStateParamPair:
 
 
 class SynchronousHttp:
+    # Set on items which point into data owned by an iterator
+    _iterator: PactSyncHttpIterator | None = None
+
     def __init__(self, ptr: cffi.FFI.CData, *, owned: bool = False) -> None:
         """
         Initialise a new Synchronous HTTP Interaction.
@@ -1648,6 +1657,9 @@ class SynchronousHttp:
 
 
 class SynchronousMessage:
+    # Set on items which point into data owned by an iterator
+    _iterator: PactSyncMessageIterator | None = None
+
     def __init__(self, ptr: cffi.FFI.CData, *, owned: bool = False) -> None:
         """
         Initialise a new Synchronous Message.
@@ -4307,7 +4319,9 @@ def pact_async_message_iter_next(iter: PactAsyncMessageIterator) -> Asynchronous
     ptr = lib.pactffi_pact_async_message_iter_next(iter._ptr)
     if ptr == ffi.NULL:
         raise StopIteration
-    return AsynchronousMessage(ptr, owned=True)
+    item = AsynchronousMessage(ptr, owned=True)
+    item._iterator = iter  # the iterator frees the data
+    return item
 
 
 def pact_async_message_iter_delete(iter: PactAsyncMessageIterator) -> None:
@@ -4334,7 +4348,9 @@ def pact_sync_message_iter_next(iter: PactSyncMessageIterator) -> SynchronousMes
     ptr = lib.pactffi_pact_sync_message_iter_next(iter._ptr)
     if ptr == ffi.NULL:
         raise StopIteration
-    return SynchronousMessage(ptr, owned=True)
+    item = SynchronousMessage(ptr, owned=True)
+    item._iterator = iter  # the iterator frees the data
+    return item
 
 
 def pact_sync_message_iter_delete(iter: PactSyncMessageIterator) -> None:
@@ -4361,7 +4377,9 @@ def pact_sync_http_iter_next(iter: PactSyncHttpIterator) -> SynchronousHttp:
     ptr = lib.pactffi_pact_sync_http_iter_next(iter._ptr)
     if ptr == ffi.NULL:
         raise StopIteration
-    return SynchronousHttp(ptr, owned=True)
+    item = SynchronousHttp(ptr, owned=True)
+    item._iterator = iter  # the iterator frees the data
+    return item
 
 
 def pact_sync_http_iter_delete(iter: PactSyncHttpIterator) -> None:
@@ -4388,7 +4406,9 @@ def pact_interaction_iter_next(iter: PactInteractionIterator) -> PactInteraction
     ptr = lib.pactffi_pact_interaction_iter_next(iter._ptr)
     if ptr == ffi.NULL:
         raise StopIteration
-    return PactInteraction(ptr, owned=True)
+    item = PactInteraction(ptr, owned=True)
+    item._iterator = iter  # the iterator frees the data
+    return item
 
 
 def pact_interaction_iter_delete(iter: PactInteractionIterator) -> None:
@@ -4415,7 +4435,9 @@ def pact_message_iter_next(iter: PactMessageIterator) -> PactInteraction:
     ptr = lib.pactffi_pact_message_iter_next(iter._ptr)
     if ptr == ffi.NULL:
         raise StopIteration
-    return PactInteraction(ptr, owned=True)
+    item = PactInteraction(ptr, owned=True)
+    item._iterator = iter  # the iterator frees the data
+    return item
 
 
 def pact_message_iter_delete(iter: PactMessageIterator) -> None:
