@@ -4,6 +4,7 @@ Pact unit tests.
 
 from __future__ import annotations
 
+import gc
 import itertools
 import json
 from typing import TYPE_CHECKING, Literal
@@ -238,3 +239,25 @@ class TestInteractionsIter:
         assert self._interaction_count(pact, "Async") == async_
         assert self._interaction_count(pact, "Sync") == sync
         assert self._interaction_count(pact, "All") == (http + async_ + sync)
+
+
+@pytest.mark.parametrize("kind", ["HTTP", "Sync", "Async"])
+def test_interactions_outlive_their_iterator(
+    pact: Pact,
+    kind: Literal["HTTP", "Sync", "Async"],
+) -> None:
+    pact.upon_receiving("a request", kind)
+
+    (interaction,) = list(pact.interactions(kind))
+    gc.collect()
+
+    assert interaction.description == "a request"
+
+
+def test_all_interactions_outlive_their_iterator(pact: Pact) -> None:
+    pact.upon_receiving("a request")
+
+    (interaction,) = list(pact.interactions("All"))
+    gc.collect()
+
+    assert interaction.as_synchronous_http().description == "a request"
